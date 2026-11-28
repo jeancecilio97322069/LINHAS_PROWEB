@@ -1981,6 +1981,8 @@ function onPick(p){
     }
   } else if(tool.name && String(tool.name).startsWith('irrig_')){
     irrigPick(p);
+  } else if(tool.name && String(tool.name).startsWith('pas_')){
+    if(typeof pasPick==='function') pasPick(p);
   } else if(tool.name==='mdtpick'){
     mdtpPick(p);
   } else if(tool.name==='extend'){
@@ -2543,32 +2545,65 @@ function offsetSideSign(base, clickPt){
 }
 
 // Offset Automático de Passadas
+/* Passadas paralelas — fluxo interativo: 1) clica a LINHA base  2) clica o POLÍGONO do talhão */
 function startOffsetPassadasAuto(){
-  const d = parseFloat(prompt("Passadas paralelas · espaçamento entre passadas (m):", "0.90"));
-  if(!(d > 0)) return;
-  const target = ents.find(e => selection.has(e.id) && e.pts) || ents[ents.length - 1];
-  if(!target) return;
-
-  const boundaryPoly = ents.find(e => e.closed && e !== target && e.pts);
-
+  const d = parseFloat(String(prompt("Passadas paralelas · espaçamento entre passadas (m):", (window.PAS&&PAS.d)||"0.90")||'').replace(',','.'));
+  if(!(d > 0)){ log('Passadas canceladas.','p'); return; }
+  window.PAS = {d, line:null};
+  const selLines = ents.filter(e=>selection.has(e.id) && e.pts && e.pts.length>=2 && !e.closed && ['pline','spline','line','arc'].includes(e.type));
+  if(selLines.length===1){
+    PAS.line=selLines[0]; tool.name='pas_poly';
+    setPrompt('Passadas · clique no POLÍGONO do talhão que corta as passadas (Esc cancela):');
+    log('> PASSADAS — usando a linha já selecionada. Agora clique no talhão.','p'); S.dirty=true; return;
+  }
+  tool.name='pas_line';
+  setPrompt('Passadas · clique na LINHA que será multiplicada (Esc cancela):');
+  log('> PASSADAS — clique na LINHA base e depois no POLÍGONO do talhão.','p'); S.dirty=true;
+}
+function _pasLineAt(p){
+  const tol=Math.max(0.5,12/S.scale);
+  const ok=e=>e&&e.pts&&e.pts.length>=2&&!e.closed&&['pline','spline','line','arc'].includes(e.type)&&(()=>{const L=LB(e.layer);return !L||L.on;})();
+  let best=null,bd=Infinity;
+  for(const e of ents){ if(!ok(e)) continue; const P=e.pts;
+    for(let i=1;i<P.length;i++){ const a=P[i-1],b=P[i],dx=b[0]-a[0],dy=b[1]-a[1],l2=dx*dx+dy*dy;
+      let t=l2?((p[0]-a[0])*dx+(p[1]-a[1])*dy)/l2:0; t=Math.max(0,Math.min(1,t)); const dd=Math.hypot(p[0]-a[0]-dx*t,p[1]-a[1]-dy*t);
+      if(dd<bd){bd=dd;best=e;} } }
+  return (best&&bd<=tol)?best:null;
+}
+function pasPick(p){
+  if(!window.PAS){ tool.reset(); return; }
+  if(tool.name==='pas_line'){
+    const ln=_pasLineAt(p); if(!ln){ log('Passadas: nenhuma linha aqui. Clique em cima da linha base.','e'); return; }
+    PAS.line=ln; tool.name='pas_poly';
+    let _L=0; for(let i=1;i<ln.pts.length;i++) _L+=Math.hypot(ln.pts[i][0]-ln.pts[i-1][0],ln.pts[i][1]-ln.pts[i-1][1]);
+    setPrompt('Passadas · clique no POLÍGONO do talhão que corta as passadas (Esc cancela):');
+    log('Passadas: linha base definida ('+_L.toFixed(1)+' m). Agora clique no talhão.','p'); S.dirty=true; return;
+  }
+  if(tool.name==='pas_poly'){
+    const poly=(typeof _irgContornoEm==='function')?_irgContornoEm(p):null;
+    if(!poly){ log('Passadas: nenhum polígono fechado aqui. Clique na borda ou DENTRO do talhão.','e'); return; }
+    _pasGerar(PAS.line, poly, PAS.d); tool.reset(); window.PAS=null;
+  }
+}
+function _pasGerar(target, boundaryPoly, d){
   pushState();
-  let generated = 0;
-  for(let k=1; k<=80; k++){
-    for(const sgn of [1, -1]){
-      const rawOffset = offsetPolyline(target.pts, d * k * sgn);
-      if(boundaryPoly){
-        const clipped = clipLineByPolygon(rawOffset, boundaryPoly.pts);
-        clipped.forEach(seg => {
-          if(seg.length > 1){ commit({ type:'pline', pts: seg, layer: activeLayer, cft: target.cft?{...target.cft}:undefined }); generated++; }
-        });
-      } else {
-        commit({ type:'pline', pts: rawOffset, layer: activeLayer, cft: target.cft?{...target.cft}:undefined });
-        generated++;
-      }
+  let x0=Infinity,y0=Infinity,x1=-Infinity,y1=-Infinity;
+  for(const q of boundaryPoly.pts){ if(q[0]<x0)x0=q[0]; if(q[0]>x1)x1=q[0]; if(q[1]<y0)y0=q[1]; if(q[1]>y1)y1=q[1]; }
+  const diag=Math.hypot(x1-x0,y1-y0), maxK=Math.min(5000, Math.ceil(diag/d)+3);
+  let generated=0;
+  for(const sgn of [1,-1]){
+    let started=false, vazios=0;
+    for(let k=1;k<=maxK;k++){
+      const rawOffset=offsetPolyline(target.pts, d*k*sgn);
+      const clipped=clipLineByPolygon(rawOffset, boundaryPoly.pts);
+      let any=false;
+      clipped.forEach(seg=>{ if(seg.length>1){ commit({type:'pline',pts:seg,layer:activeLayer,cft:target.cft?{...target.cft}:undefined}); generated++; any=true; } });
+      if(any){ started=true; vazios=0; } else if(started){ if(++vazios>=3) break; }   // saiu do talhão nesse lado
     }
   }
-  log(`Offset gerou ${generated} passadas cortadas perfeitamente no talhão.`, 'g');
   S.dirty=true;
+  if(generated) log('Passadas: '+generated+' linha(s) geradas e cortadas no talhão (esp. '+d+' m).','g');
+  else log('Passadas: 0 geradas — a linha base não cruza esse talhão. Confira se clicou no polígono certo e se a linha passa por ele.','e');
 }
 
 function clipLineByPolygon(line, poly) {
