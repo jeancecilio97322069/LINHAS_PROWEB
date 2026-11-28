@@ -1929,6 +1929,12 @@ function onPick(p){
     return;
   }
 
+  if(tool.name==='point'){
+    const st=(typeof PT_STYLE!=='undefined')?PT_STYLE:{mode:33,size:6};
+    commit({type:'point',pts:[p],layer:activeLayer,pdmode:st.mode,pdsize:st.size});
+    setPrompt('POINT · clique para inserir o próximo (Esc encerra):');
+    S.dirty=true; return;
+  }
   if(tool.name==='line'){
     tool.pts.push(p); tool.base=p;
     if(tool.pts.length===2){ commit({type:'line',pts:tool.pts.slice()}); tool.reset(); }
@@ -4976,8 +4982,14 @@ function readShp(bytes){
       const pb=c+44+np*4, pts=[];
       for(let i=0;i<npt;i++) pts.push([dv.getFloat64(pb+i*16,true),dv.getFloat64(pb+i*16+8,true)]);
       parts=idx.map((s,i)=>pts.slice(s,i+1<np?idx[i+1]:npt)).filter(p=>p.length>1);
+    } else if(st===1||st===11||st===21){            // Point / PointZ / PointM
+      parts=[[[dv.getFloat64(c+4,true),dv.getFloat64(c+12,true)]]];
+    } else if(st===8||st===18||st===28){            // MultiPoint
+      const npt=dv.getInt32(c+36,true), pb=c+40, pp=[];
+      for(let i=0;i<npt;i++) pp.push([[dv.getFloat64(pb+i*16,true),dv.getFloat64(pb+i*16+8,true)]]);
+      parts=pp;
     }
-    recs.push({shpType:st,parts,poly:(st===5||st===15||st===25)});
+    recs.push({shpType:st,parts,poly:(st===5||st===15||st===25),point:(st===1||st===11||st===21||st===8||st===18||st===28)});
     if(clen<=0) break;
     off=c+clen;
   }
@@ -7244,7 +7256,7 @@ async function shpImportFiles(files){
   // sistema de coordenadas: .prj; sem .prj pergunta (uma vez)
   const needAsk=list.some(g=>!g.prj || !['tm','geo'].includes((CONV.parsePrj(td.decode(g.prj))||{}).type));
   const go=askCrs=>{
-    pushState(); let n=0, lays=new Set(), colored=0, cfts=0;
+    pushState(); let n=0, lays=new Set(), colored=0, cfts=0, pts_in=0;
     const pre=[];
     for(const g of list){
       const shp=CONV.readShp(g.shp); const dbf=g.dbf?CONV.readDbf(g.dbf,g.cpg?td.decode(g.cpg):null):null;
@@ -7269,16 +7281,26 @@ async function shpImportFiles(files){
       let color=null; if(p.fC){ const v=String(p.row[p.fC]||'').trim(); const k=parseInt(v,10);
         if(/^\d+$/.test(v) && k>=1 && k<=255) color=ACI_COLORS[k]; else if(/^#?[0-9a-f]{6}$/i.test(v)) color=('#'+v.replace('#','')).toLowerCase(); }
       let cft=null; if(p.fCl && p.fFa && p.fTa && p.row[p.fTa]){ cft={c:p.row[p.fCl]||'—',f:p.row[p.fFa]||'—',t:p.row[p.fTa]}; if(typeof cftFind==='function') cftFind(cft.c,cft.f,cft.t,true); if(!color && typeof cftColor==='function') color=cftColor(cft); }
+      const meta=(p.row && Object.keys(p.row).length)?p.row:null;
+      if(p.r.point){                                  // Shapefile de PONTOS -> entidade point c/ atributos
+        for(const part of p.r.parts){
+          const ll=p.toLL(part[0]); const pt=fromLatLon(ll[0],ll[1]); if(!isFinite(pt[0])||!isFinite(pt[1])) continue;
+          const e={id:newId(),type:'point',pts:[pt],layer:lid,pdmode:33,pdsize:6};
+          if(color){ e.color=color; colored++; } if(meta) e.meta={...meta}; if(cft){ e.cft=cft; cfts++; }
+          ents.push(e); n++; pts_in++;
+        }
+        continue;
+      }
       for(const part of p.r.parts){
         const pts=part.map(q=>{ const ll=p.toLL(q); return fromLatLon(ll[0],ll[1]); }).filter(q=>isFinite(q[0])&&isFinite(q[1]));
         if(pts.length<2) continue;
         let closed=false; if(p.r.poly){ closed=true; const a=pts[0], b=pts[pts.length-1]; if(Math.hypot(a[0]-b[0],a[1]-b[1])<1e-6) pts.pop(); }
-        const e={id:newId(),type:'pline',pts,layer:lid}; if(closed) e.closed=true; if(color){ e.color=color; colored++; } if(cft){ e.cft=cft; cfts++; }
+        const e={id:newId(),type:'pline',pts,layer:lid}; if(closed) e.closed=true; if(color){ e.color=color; colored++; } if(cft){ e.cft=cft; cfts++; } if(meta) e.meta={...meta};
         ents.push(e); n++;
       }
     }
     renderLayers(); zoomExtents(); S.dirty=true; if(cfts && typeof cftRefresh==='function'){ cftRefresh(); }
-    log(`SHP: ${n} feição(ões) em ${lays.size} camada(s) [${[...lays].slice(0,4).join(', ')}${lays.size>4?'…':''}]`+(colored?` · ${colored} com cor do .dbf`:'')+(cfts?` · ${cfts} já classificadas`:''),'g');
+    log(`SHP: ${n} feição(ões) em ${lays.size} camada(s) [${[...lays].slice(0,4).join(', ')}${lays.size>4?'…':''}]`+(pts_in?` · ${pts_in} ponto(s)`:'')+(colored?` · ${colored} com cor do .dbf`:'')+(cfts?` · ${cfts} já classificadas`:'')+' · atributos do .dbf guardados','g');
   };
   if(needAsk){
     let guess='utm'; try{ const s=CONV.readShp(list[0].shp).recs.find(r=>r.parts); const q=s.parts[0][0]; if(Math.abs(q[0])<=180&&Math.abs(q[1])<=90) guess='geo'; }catch(_){}
@@ -9271,12 +9293,21 @@ async function _ie_readZip(bytes){
 /* ------------------------------------------------ desenho do ponto */
 function drawPointEnt(e, sel, L){
   const p=e.pts[0], sx=w2sx(p[0]), sy=w2sy(p[1]);
-  const k=((e.lw||1.5)/1.5)*(L.lw||1), r=Math.max(1.5, 3.2*k);
   const col=e.color||L.color||'#ffd23f';
+  const mode=(e.pdmode==null?33:e.pdmode)|0;          // PDMODE estilo AutoCAD (0 ponto · 2 + · 3 X · 4 tick · +32 círculo · +64 quadrado)
+  const r=Math.max(3, (e.pdsize||6));                  // raio em pixels de tela
+  const base=mode & 7, circ=mode & 32, sq=mode & 64;
   ctx.save();
-  ctx.fillStyle=col; ctx.strokeStyle=sel?'#ffd23f':'rgba(0,0,0,.75)'; ctx.lineWidth=sel?2:1;
-  ctx.beginPath(); ctx.arc(sx,sy,r,0,Math.PI*2); ctx.fill(); ctx.stroke();
-  if(sel){ ctx.beginPath(); ctx.arc(sx,sy,r+4,0,Math.PI*2); ctx.strokeStyle='#00e0ff'; ctx.lineWidth=1.2; ctx.stroke(); }
+  ctx.strokeStyle=col; ctx.fillStyle=col; ctx.lineWidth=sel?2.2:1.6; ctx.lineCap='round';
+  if(base===0){ ctx.beginPath(); ctx.arc(sx,sy,Math.max(1.6,r*0.35),0,Math.PI*2); ctx.fill(); }
+  else if(base===2){ ctx.beginPath(); ctx.moveTo(sx-r,sy); ctx.lineTo(sx+r,sy); ctx.moveTo(sx,sy-r); ctx.lineTo(sx,sy+r); ctx.stroke(); }
+  else if(base===3){ const d=r*0.71; ctx.beginPath(); ctx.moveTo(sx-d,sy-d); ctx.lineTo(sx+d,sy+d); ctx.moveTo(sx-d,sy+d); ctx.lineTo(sx+d,sy-d); ctx.stroke(); }
+  else if(base===4){ ctx.beginPath(); ctx.moveTo(sx,sy); ctx.lineTo(sx,sy-r); ctx.stroke(); }
+  if(circ){ ctx.beginPath(); ctx.arc(sx,sy,r,0,Math.PI*2); ctx.stroke(); }
+  if(sq){ ctx.strokeRect(sx-r,sy-r,2*r,2*r); }
+  if(base===1 && !circ && !sq){ ctx.beginPath(); ctx.arc(sx,sy,Math.max(1.6,r*0.35),0,Math.PI*2); ctx.fill(); } // 1 = nada: mostra um ponto p/ não sumir
+  if(sel){ ctx.beginPath(); ctx.arc(sx,sy,r+5,0,Math.PI*2); ctx.strokeStyle='#00e0ff'; ctx.lineWidth=1.2; ctx.stroke(); }
+  const k=1;
   if(L.labelField && e.meta && e.meta[L.labelField]!=null && e.meta[L.labelField]!==''){
     let t=e.meta[L.labelField]; if(typeof t==='number') t=+t.toFixed(3);
     ctx.font=`${Math.round(10*Math.max(1,Math.min(2.2,k)))}px "Segoe UI",sans-serif`; ctx.textAlign='left'; ctx.textBaseline='middle';
@@ -12454,6 +12485,144 @@ if(typeof CMD_DESC!=='undefined') CMD_DESC.EXPMAPA='Exportar mapa do projeto com
     }catch(_){}
   }
   if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',addButton); else addButton();
+})();
+
+/* ============== PONTOS (POINT) + ESTILO + ATRIBUTOS/RÓTULO ==============
+   - POINT: insere pontos clicando (repete até Esc), como no AutoCAD/Civil3D.
+   - PTSTYLE / DDPTYPE: escolhe o estilo (ponto, +, X, círculo, círculo+cruz,
+     quadrado…) e o tamanho; pode aplicar aos pontos já selecionados.
+   - ATRIB: vê/edita os atributos de um objeto (ex.: Nome da fazenda) e pode
+     mostrar um atributo como rótulo dentro do polígono / ao lado do ponto.
+   Os atributos do .dbf importado já ficam guardados em cada feição (e.meta).  */
+(function(){
+  if(typeof ents==='undefined' || typeof commit!=='function') return;
+
+  // ---- estilo de ponto atual (persistente) ----
+  window.PT_STYLE = window.PT_STYLE || {mode:33, size:6};
+  try{ const s=JSON.parse(localStorage.getItem('linhaspro_ptstyle')||'null'); if(s && typeof s.mode==='number'){ PT_STYLE.mode=s.mode; PT_STYLE.size=s.size||6; } }catch(_){}
+  function savePtStyle(){ try{ localStorage.setItem('linhaspro_ptstyle', JSON.stringify(PT_STYLE)); }catch(_){} }
+
+  const MODES=[0,2,3,4,32,33,34,35,64,65,66,67];
+  const MODE_NOME={0:'Ponto',2:'Cruz +',3:'X',4:'Tique',32:'Círculo',33:'Círculo + ponto',34:'Círculo + cruz',35:'Círculo + X',64:'Quadrado',65:'Quadrado + ponto',66:'Quadrado + cruz',67:'Quadrado + X'};
+  function svgMarker(mode){
+    const base=mode&7, circ=mode&32, sq=mode&64; const C=16,r=9; let s='';
+    if(base===0) s+=`<circle cx="${C}" cy="${C}" r="2.6" fill="currentColor"/>`;
+    if(base===2) s+=`<path d="M${C-r} ${C}H${C+r}M${C} ${C-r}V${C+r}" stroke="currentColor" stroke-width="1.6"/>`;
+    if(base===3){ const d=r*0.71; s+=`<path d="M${C-d} ${C-d}L${C+d} ${C+d}M${C-d} ${C+d}L${C+d} ${C-d}" stroke="currentColor" stroke-width="1.6"/>`; }
+    if(base===4) s+=`<path d="M${C} ${C}V${C-r}" stroke="currentColor" stroke-width="1.6"/>`;
+    if(circ) s+=`<circle cx="${C}" cy="${C}" r="${r}" fill="none" stroke="currentColor" stroke-width="1.6"/>`;
+    if(sq) s+=`<rect x="${C-r}" y="${C-r}" width="${2*r}" height="${2*r}" fill="none" stroke="currentColor" stroke-width="1.6"/>`;
+    return `<svg viewBox="0 0 32 32" width="34" height="34" style="color:#cfe">${s}</svg>`;
+  }
+
+  function ptStyleDialog(){
+    if(typeof modalHTML!=='function') return;
+    const sel=(typeof selection!=='undefined')?ents.filter(e=>selection.has(e.id)&&e.type==='point'):[];
+    const grid=MODES.map(m=>`<div class="ptm${m===PT_STYLE.mode?' on':''}" data-m="${m}" title="${MODE_NOME[m]}" style="cursor:pointer;border:1px solid ${m===PT_STYLE.mode?'#37d67a':'#444'};border-radius:6px;padding:6px;display:flex;align-items:center;justify-content:center;background:${m===PT_STYLE.mode?'#243027':'#1c2024'}">${svgMarker(m)}</div>`).join('');
+    modalHTML(`<h3>Estilo de ponto</h3>
+      <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:6px 0">${grid}</div>
+      <label>Tamanho (px)<input type="number" id="pt_sz" value="${PT_STYLE.size}" min="2" max="40" step="1"></label>
+      ${sel.length?`<label style="display:flex;gap:6px;align-items:center;margin-top:6px"><input type="checkbox" id="pt_apply" style="width:auto" checked> Aplicar aos ${sel.length} ponto(s) selecionado(s)</label>`:''}
+      <div style="display:flex;gap:8px;margin-top:10px"><button class="ok" id="pt_ok" style="flex:1">OK</button><button class="cancel" id="pt_cx" style="flex:0 0 auto">Cancelar</button></div>`);
+    let cur=PT_STYLE.mode;
+    document.querySelectorAll('.ptm').forEach(d=>d.onclick=()=>{ cur=+d.dataset.m; document.querySelectorAll('.ptm').forEach(x=>{x.style.borderColor='#444';x.style.background='#1c2024';x.classList.remove('on');}); d.style.borderColor='#37d67a'; d.style.background='#243027'; d.classList.add('on'); });
+    document.getElementById('pt_cx').onclick=()=>closeModal();
+    document.getElementById('pt_ok').onclick=()=>{
+      PT_STYLE.mode=cur; PT_STYLE.size=Math.max(2,Math.min(40,+document.getElementById('pt_sz').value||6)); savePtStyle();
+      const ap=document.getElementById('pt_apply');
+      if(ap && ap.checked && sel.length){ pushState(); sel.forEach(e=>{ e.pdmode=PT_STYLE.mode; e.pdsize=PT_STYLE.size; }); }
+      closeModal(); S.dirty=true; if(typeof render==='function') render();
+      if(typeof log==='function') log('Estilo de ponto: '+MODE_NOME[PT_STYLE.mode]+' · '+PT_STYLE.size+'px.','g');
+    };
+  }
+
+  // ---- editor de atributos ----
+  function _esc(s){ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;'); }
+  function atribDialog(){
+    const sel=(typeof selection!=='undefined')?ents.filter(e=>selection.has(e.id)):[];
+    if(!sel.length){ if(typeof log==='function') log('Selecione um objeto para ver/editar os atributos (ATRIB).','e'); return; }
+    const e=sel[0]; e.meta=e.meta||{};
+    const keys=Object.keys(e.meta);
+    const rows=keys.map((k,i)=>`<div class="ar" data-i="${i}" style="display:flex;gap:6px;margin:3px 0"><input class="ak" value="${_esc(k)}" style="flex:0 0 42%" placeholder="campo"><input class="av" value="${_esc(e.meta[k])}" style="flex:1" placeholder="valor"><button class="cancel adel" style="flex:0 0 auto;padding:2px 8px">×</button></div>`).join('');
+    const opts=['— nenhum —',...keys].map(k=>`<option${(e.labelShow&&e.labelField===k)?' selected':''}>${_esc(k)}</option>`).join('');
+    modalHTML(`<h3>Atributos do objeto</h3>
+      <div style="font-size:11px;color:var(--ink-dim);margin-bottom:4px">${sel.length>1?sel.length+' selecionados — editando o 1º. ':''}Tipo: ${e.type}${e.cft?(' · '+e.cft.c+'/'+e.cft.f+'/'+e.cft.t):''}</div>
+      <div id="ar_list">${rows||'<div style="color:var(--ink-dim);font-size:11px">sem atributos ainda</div>'}</div>
+      <button class="cancel" id="ar_add" style="margin-top:4px">+ adicionar campo</button>
+      <div style="border-top:1px solid #333;margin-top:10px;padding-top:8px">
+        <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="ar_lab" style="width:auto"${e.labelShow?' checked':''}> Mostrar como rótulo no desenho</label>
+        <label>Campo do rótulo<select id="ar_labf">${opts}</select></label>
+        <label style="display:flex;gap:6px;align-items:center;margin-top:4px"><input type="checkbox" id="ar_all" style="width:auto"> aplicar rótulo a todos os ${sel.length} selecionados</label>
+      </div>
+      <div style="display:flex;gap:8px;margin-top:10px"><button class="ok" id="ar_ok" style="flex:1">Salvar</button><button class="cancel" id="ar_cx" style="flex:0 0 auto">Cancelar</button></div>`);
+    const list=document.getElementById('ar_list');
+    document.getElementById('ar_add').onclick=()=>{ const d=document.createElement('div'); d.className='ar'; d.style.cssText='display:flex;gap:6px;margin:3px 0'; d.innerHTML='<input class="ak" style="flex:0 0 42%" placeholder="campo"><input class="av" style="flex:1" placeholder="valor"><button class="cancel adel" style="flex:0 0 auto;padding:2px 8px">×</button>'; list.appendChild(d); d.querySelector('.adel').onclick=()=>d.remove(); };
+    list.querySelectorAll('.adel').forEach(b=>b.onclick=()=>b.closest('.ar').remove());
+    document.getElementById('ar_cx').onclick=()=>closeModal();
+    document.getElementById('ar_ok').onclick=()=>{
+      pushState();
+      const meta={}; list.querySelectorAll('.ar').forEach(d=>{ const k=d.querySelector('.ak').value.trim(); const v=d.querySelector('.av').value; if(k) meta[k]=v; });
+      e.meta=meta;
+      const lab=document.getElementById('ar_lab').checked; const lf=document.getElementById('ar_labf').value; const all=document.getElementById('ar_all').checked;
+      const apply=(o)=>{ if(lab && lf && lf!=='— nenhum —'){ o.labelShow=true; o.labelField=lf; } else { o.labelShow=false; } };
+      apply(e); if(all) sel.forEach(o=>{ if(o!==e){ apply(o); } });
+      closeModal(); S.dirty=true; if(typeof render==='function') render();
+      if(typeof log==='function') log('Atributos salvos'+(lab&&lf!=='— nenhum —'?(' · rótulo: '+lf):'')+'.','g');
+    };
+  }
+  window.atribDialog=atribDialog; window.ptStyleDialog=ptStyleDialog;
+
+  // ---- rótulo no canvas (nome dentro do polígono / ao lado do ponto) ----
+  function _labelAnchor(e){
+    if(e.type==='point') return e.pts[0];
+    if(typeof partsCentroid==='function' && e.pts && e.pts.length) return partsCentroid([e.pts]);
+    return e.pts&&e.pts[0];
+  }
+  function drawLabels(){
+    try{
+      for(const e of ents){ if(!e.labelShow || !e.labelField || !e.meta) continue;
+        const L=(typeof LB==='function')?LB(e.layer):null; if(L && L.on===false) continue;
+        let t=e.meta[e.labelField]; if(t==null||t==='') continue; t=String(t);
+        const c=_labelAnchor(e); if(!c) continue; const sx=w2sx(c[0]), sy=w2sy(c[1]);
+        ctx.save(); ctx.font='bold 13px "Segoe UI",sans-serif'; ctx.textAlign=(e.type==='point')?'left':'center'; ctx.textBaseline='middle';
+        const ox=(e.type==='point')?10:0;
+        ctx.lineWidth=3.5; ctx.strokeStyle='rgba(0,0,0,.85)'; ctx.strokeText(t,sx+ox,sy);
+        ctx.fillStyle='#fff'; ctx.fillText(t,sx+ox,sy); ctx.restore();
+      }
+    }catch(_){}
+  }
+  if(typeof osDrawExtras==='function'){ const _o=osDrawExtras; osDrawExtras=function(){ const r=_o.apply(this,arguments); drawLabels(); return r; }; }
+
+  // ---- comandos ----
+  try{ if(typeof ALIASES!=='undefined'){ Object.assign(ALIASES,{POINT:'POINT',PT:'POINT',PO:'POINT',PONTO:'POINT',PTSTYLE:'PTSTYLE',DDPTYPE:'PTSTYLE',ESTILOPONTO:'PTSTYLE',ATRIB:'ATRIB',ATRIBUTOS:'ATRIB',PROP:'ATRIB'}); } }catch(_){}
+  try{ if(typeof CMD_DESC!=='undefined') Object.assign(CMD_DESC,{POINT:'Inserir pontos (clica e repete até Esc)',PTSTYLE:'Estilo e tamanho do ponto (DDPTYPE)',ATRIB:'Ver/editar atributos do objeto e mostrar como rótulo'}); }catch(_){}
+  if(typeof startTool==='function'){ const _st=startTool; startTool=function(c){
+    if(c==='POINT'){ if(typeof tool!=='undefined'&&tool.reset) tool.reset(); tool.name='point'; if(typeof LAST_CMD!=='undefined') LAST_CMD='POINT'; if(typeof setPrompt==='function') setPrompt('POINT · clique para inserir (Esc encerra):'); if(typeof log==='function') log('> POINT ('+MODE_NOME[PT_STYLE.mode]+'). Use PTSTYLE para mudar o estilo.','p'); return; }
+    if(c==='PTSTYLE'){ if(typeof tool!=='undefined'&&tool.reset) tool.reset(); ptStyleDialog(); return; }
+    if(c==='ATRIB'){ if(typeof tool!=='undefined'&&tool.reset) tool.reset(); atribDialog(); return; }
+    return _st.apply(this,arguments);
+  }; }
+
+  // ---- botões na faixa ----
+  function addButtons(){
+    try{
+      const pline=document.querySelector('.rb[data-cmd="PLINE"]');
+      if(pline && !document.querySelector('.rb[data-cmd="POINT"]')){
+        const html='<div class="rb lg" data-cmd="POINT" title="Ponto (POINT) — clica e insere; PTSTYLE muda o estilo" style="--ic:#00e0ff"><svg viewBox="0 0 24 24" width="26" height="26"><circle cx="12" cy="12" r="7" fill="none"/><circle cx="12" cy="12" r="1.8" class="f"/><path d="M12 3v4M12 17v4M3 12h4M17 12h4" class="a"/></svg><span>Ponto</span></div>';
+        pline.insertAdjacentHTML('afterend', html);
+        const b=pline.nextElementSibling; if(b) b.onclick=()=>startTool('POINT');
+        // estilo de ponto (pequeno) ao lado
+        const html2='<div class="rb sm" data-cmd="PTSTYLE" title="Estilo de ponto (PTSTYLE / DDPTYPE)"><svg viewBox="0 0 24 24" width="16" height="16"><circle cx="12" cy="12" r="7" fill="none"/><path d="M12 5v14M5 12h14" class="a"/></svg><span>Estilo ponto</span></div>';
+        b.insertAdjacentHTML('afterend', html2); const b2=b.nextElementSibling; if(b2) b2.onclick=()=>startTool('PTSTYLE');
+      }
+      const mp=document.querySelector('.rb[data-cmd="MATCHPROP"]');
+      if(mp && !document.querySelector('.rb[data-cmd="ATRIB"]')){
+        const html='<div class="rb sm" data-cmd="ATRIB" title="Atributos (ATRIB) — ver/editar atributos e mostrar como rótulo"><svg viewBox="0 0 24 24" width="16" height="16"><path d="M4 5h16M4 10h10M4 15h16M4 20h10" class="a"/></svg><span>Atributos</span></div>';
+        mp.insertAdjacentHTML('afterend', html); const b=mp.nextElementSibling; if(b) b.onclick=()=>startTool('ATRIB');
+      }
+    }catch(_){}
+  }
+  if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',addButtons); else addButtons();
 })();
 
 </script>
