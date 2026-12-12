@@ -14431,9 +14431,17 @@ function _satPerimetro(modo) {
     return { geom: { type: 'MultiPolygon', coordinates: polys }, src: 'área visível na tela' };
   }
   const sel = ents.filter(e => selection.has(e.id) && e.pts && e.pts.length >= 3 && (e.closed || (e.type === 'pline' && Math.hypot(e.pts[0][0] - e.pts[e.pts.length - 1][0], e.pts[0][1] - e.pts[e.pts.length - 1][1]) < 0.5)));
-  sel.forEach(e => { const r = e.pts.map(p => { const ll = toLatLon(p[0], p[1]); return [ll[1], ll[0]]; }); r.push(r[0]); polys.push([r]); });
+  sel.forEach(e => { const r = _satAnel(e.pts.map(p => { const ll = toLatLon(p[0], p[1]); return [ll[1], ll[0]]; })); if (r) polys.push([r]); });
   if (!polys.length) return null;
   return { geom: { type: 'MultiPolygon', coordinates: polys }, src: sel.length + ' polígono(s) selecionado(s)' };
+}
+/* anel limpo p/ o catálogo: sem vértices repetidos em sequência (inclusive o fechamento duplicado) e fechado uma vez só */
+function _satAnel(pts) {
+  const r = [];
+  for (const q of pts) { const u = r[r.length - 1]; if (!u || Math.abs(u[0] - q[0]) > 1e-8 || Math.abs(u[1] - q[1]) > 1e-8) r.push([+q[0].toFixed(8), +q[1].toFixed(8)]); }
+  while (r.length > 1 && Math.abs(r[0][0] - r[r.length - 1][0]) <= 1e-8 && Math.abs(r[0][1] - r[r.length - 1][1]) <= 1e-8) r.pop();
+  if (r.length < 3) return null;
+  r.push(r[0].slice()); return r;
 }
 function _satBBoxLL(g) { let w = 180, s = 90, e = -180, n = -90; g.coordinates.forEach(p => p.forEach(r => r.forEach(([x, y]) => { if (x < w) w = x; if (x > e) e = x; if (y < s) s = y; if (y > n) n = y; }))); return [w, s, e, n]; }
 function _satUtmDe(epsg) { return epsg >= 32700 ? { zone: epsg - 32700, south: true } : { zone: epsg - 32600, south: false }; }
@@ -14699,7 +14707,12 @@ async function satBuscar() {
     try { const body = { collections: [col], intersects: geom, datetime: `${d1}T00:00:00Z/${d2}T23:59:59Z`, limit: 100, sortby: [{ field: 'properties.datetime', direction: 'desc' }] };
       if (SAT.p.nuvem < 100) body.query = { 'eo:cloud_cover': { lte: SAT.p.nuvem } };
       const feats = await _satStac(SAT.ES + '/search', body); achou = { col, feats }; if (feats.length) break; }
-    catch (err) { console.warn(col, err); erro = err; }
+    catch (err) { console.warn(col, err); erro = err;
+      if (/HTTP 400/.test(err.message) && geom.type !== 'Polygon') {   // forma recusada: usa o retângulo (a análise de nuvem continua no contorno exato)
+        const [w, s, e, n] = _satBBoxLL(SAT.aoi.geom); geom = { type: 'Polygon', coordinates: [[[w, s], [e, s], [e, n], [w, n], [w, s]]] };
+        try { const body = { collections: [col], intersects: geom, datetime: `${d1}T00:00:00Z/${d2}T23:59:59Z`, limit: 100, sortby: [{ field: 'properties.datetime', direction: 'desc' }] };
+          if (SAT.p.nuvem < 100) body.query = { 'eo:cloud_cover': { lte: SAT.p.nuvem } };
+          const feats = await _satStac(SAT.ES + '/search', body); achou = { col, feats }; erro = null; if (feats.length) break; } catch (e2) { erro = e2; } } }
   }
   SAT.busy = false; $('sat_buscar').disabled = false;
   if (!achou) { $('sat_st').textContent = '❌ Falha ao consultar o catálogo' + (erro ? ': ' + erro.message : '') + ' — confira a internet.'; return; }
