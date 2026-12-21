@@ -12022,6 +12022,10 @@ function _lpReason(r) {
   if (r === 'expirada') return 'Licença expirada. Fale com o fornecedor pra renovar.';
   if (r === 'assinatura' || r === 'formato' || r === 'invalida' || r === 'sem_sub') return 'Chave inválida. Confira se copiou a chave inteira.';
   if (r === 'sem_internet') return 'Sem internet — conecte uma vez para validar a chave.';
+  if (r === 'bloqueado') return 'Acesso bloqueado. Fale com o fornecedor.';
+  if (r === 'pendente') return 'Seu pedido de acesso está aguardando liberação do fornecedor.';
+  if (r === 'nao_autorizado') return 'Esta conta não tem acesso. Entre com o Google para pedir, ou fale com o fornecedor.';
+  if (r && String(r).indexOf('google') === 0) return 'Não foi possível entrar com o Google (' + r + ').';
   return 'Não foi possível validar: ' + (r || 'erro');
 }
 
@@ -12033,9 +12037,11 @@ function _lpOverlay() {
     <div style="font-size:21px;font-weight:700;color:#fff;letter-spacing:.2px">Linhas Pro</div>
     <div style="font-size:11px;color:#8a9099;margin-bottom:16px">Projeto de linhas · Monitores de piloto automático</div>
     <div id="lp-g-msg" style="font-size:11.5px;margin:6px 0 8px;min-height:16px;color:#ffd0c6"></div>
+    <div id="lp-g-google" style="display:flex;justify-content:center;min-height:44px"></div>
+    <div id="lp-g-ou" style="text-align:center;font-size:10.5px;color:#6b7178;margin:12px 0 8px">ou entre com uma chave de licença</div>
     <input id="lp-g-key" type="text" autocomplete="off" spellcheck="false" placeholder="Cole sua chave de licença" style="width:100%;padding:10px;border-radius:6px;border:1px solid #333;background:#0f1113;color:#fff;font-size:12px;box-sizing:border-box">
     <button id="lp-g-go" style="width:100%;margin-top:10px;padding:11px;border:0;border-radius:6px;background:#2d7dd2;color:#fff;font-size:13px;font-weight:600;cursor:pointer">Entrar</button>
-    <div style="font-size:10px;color:#6b7178;margin-top:14px;line-height:1.5">Não tem uma chave? Fale com o fornecedor para adquirir o acesso.
+    <div style="font-size:10px;color:#6b7178;margin-top:14px;line-height:1.5">Primeiro acesso com o Google? O pedido vai pro fornecedor liberar.
       <span id="lp-g-srvtog" style="color:#5a6670;cursor:pointer;float:right">servidor</span></div>
     <div id="lp-g-srvbox" style="display:none;margin-top:6px"><input id="lp-g-srv" type="text" value="${(CLOUD.base || '').replace(/"/g, '&quot;')}" style="width:100%;padding:7px;border-radius:5px;border:1px solid #333;background:#0f1113;color:#aaa;font-size:11px;box-sizing:border-box"></div>
   </div>`;
@@ -12055,6 +12061,7 @@ function _lpOverlay() {
   }
   $('lp-g-go').onclick = tentar;
   $('lp-g-key').addEventListener('keydown', e => { if (e.key === 'Enter') tentar(); });
+  if (typeof lpGoogleInit === 'function') setTimeout(lpGoogleInit, 0);
   return el;
 }
 function lpGateShow(msg) { const el = _lpOverlay(); el.style.display = 'flex'; const m = document.getElementById('lp-g-msg'); if (m && msg) m.textContent = msg; setTimeout(() => { const k = document.getElementById('lp-g-key'); if (k) k.focus(); }, 60); }
@@ -12062,14 +12069,20 @@ function lpGateUnlock() { const el = document.getElementById('lp-gate'); if (el)
 
 async function _lpRevalidaSilencioso(lic) {
   // se já passou de metade do prazo offline e tem internet, estende sem incomodar
-  try { const now = Date.now(); if (lic && lic.validatedAt && now - lic.validatedAt > LPGATE.GRACE_DAYS * 86400000 / 2) { const r = await cloudLogin(lic.key); if (r.ok) _lpPersist(); } } catch (_) {}
+  // com internet, confere a cada abertura: pega renovação/bloqueio feitos no Portal do Gerente
+  try { if (!lic || !lic.key) return; const r = await cloudLogin(lic.key); if (r.ok) _lpPersist();
+    else if (['bloqueado', 'expirada', 'nao_autorizado'].includes(r.reason)) { _lpClear(); lpGateShow(_lpReason(r.reason)); } } catch (_) {}
 }
 
 async function lpGateInit() {
   const lic = _lpRead(), now = Date.now();
   if (lic && lic.key) {
     CLOUD.key = lic.key; CLOUD.name = lic.name; CLOUD.exp = lic.exp; // login único: libera a nuvem junto
-    if (lic.exp && now > lic.exp * 1000) { lpGateShow(_lpReason('expirada')); return; }
+    if (lic.exp && now > lic.exp * 1000) {   // venceu aqui: confere online (pode ter sido renovada no portal)
+      try { const r = await cloudLogin(lic.key); if (r.ok) { _lpPersist(); lpGateUnlock(); return; } lpGateShow(_lpReason(r.reason)); }
+      catch (e) { lpGateShow(_lpReason('expirada') + ' (conecte à internet se já foi renovada)'); }
+      return;
+    }
     if (now < (lic.graceUntil || 0)) { lpGateUnlock(); _lpRevalidaSilencioso(lic); return; }
     // prazo offline acabou → precisa revalidar online
     try { const r = await cloudLogin(lic.key); if (r.ok) { _lpPersist(); lpGateUnlock(); } else { lpGateShow(_lpReason(r.reason)); } }
@@ -15043,6 +15056,55 @@ if (typeof CMD_DESC !== 'undefined') CMD_DESC.MAPAHTML = 'Exportar mapa HTML (vi
     ref.insertAdjacentHTML('afterend', `<div class="rm-it" data-cmd="MAPAHTML"><svg viewBox="0 0 24 24" width="16" height="16"><path d="M6 2h9l5 5v15H6z"/><text x="13" y="17.5" class="tx2">HTML</text></svg><div><b>Mapa HTML</b><small>Camadas escolhidas, igual ao do QGIS</small></div></div>`);
   }); } catch (_) {} }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', add); else setTimeout(add, 0); })();
+
+</script>
+<script>
+"use strict";
+/* =====================================================================
+   LOGIN COM GOOGLE na tela de licença
+   O servidor (Worker v2) diz qual é o ID do Google (/api/config). E-mail
+   novo vira pedido pendente pro gerente liberar no Portal do Gerente.
+   ===================================================================== */
+const LPG = { cid: null, carregando: false };
+function _lpgMsg(t) { const m = document.getElementById('lp-g-msg'); if (m) m.textContent = t || ''; }
+async function lpGoogleInit() {
+  const area = document.getElementById('lp-g-google'), ou = document.getElementById('lp-g-ou');
+  if (!area || LPG.carregando) return;
+  LPG.carregando = true;
+  try {
+    if (LPG.cid === null) { const r = await fetch(_cloudURL('/api/config')); const j = await r.json().catch(() => ({})); LPG.cid = j.googleClientId || ''; }
+  } catch (_) { LPG.cid = null; }
+  LPG.carregando = false;
+  if (!LPG.cid) { area.style.display = 'none'; if (ou) ou.style.display = 'none'; return; }
+  const desenha = () => {
+    try {
+      google.accounts.id.initialize({ client_id: LPG.cid, callback: lpGoogleCallback, auto_select: false, cancel_on_tap_outside: true });
+      area.innerHTML = '';
+      google.accounts.id.renderButton(area, { theme: 'filled_blue', size: 'large', text: 'signin_with', shape: 'rectangular', locale: 'pt-BR', width: Math.min(322, area.clientWidth || 322) });
+    } catch (e) { area.style.display = 'none'; if (ou) ou.style.display = 'none'; }
+  };
+  if (window.google && google.accounts && google.accounts.id) desenha();
+  else {
+    const s = document.createElement('script'); s.src = 'https://accounts.google.com/gsi/client'; s.async = true; s.onload = desenha;
+    s.onerror = () => { area.style.display = 'none'; if (ou) ou.style.display = 'none'; };
+    document.head.appendChild(s);
+  }
+}
+async function lpGoogleCallback(resp) {
+  _lpgMsg('Entrando…');
+  let r, j;
+  try { r = await fetch(_cloudURL('/api/google'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ credential: resp.credential }) }); j = await r.json().catch(() => ({})); }
+  catch (_) { _lpgMsg(_lpReason('sem_internet')); return; }
+  if (j.ok) {
+    CLOUD.key = j.token; CLOUD.name = j.name; CLOUD.exp = j.exp; CLOUD.plan = j.plan; _cloudSave();
+    _lpPersist(); lpGateUnlock(); try { log('Bem-vindo, ' + (j.name || j.email) + '!', 'g'); } catch (_) {}
+    return;
+  }
+  if (j.reason === 'pendente') _lpgMsg('Pedido de acesso enviado (' + (j.email || '') + '). Assim que o fornecedor liberar, é só entrar com o Google de novo.');
+  else _lpgMsg(_lpReason(j.reason));
+}
+/* sair da licença também esquece a conta Google escolhida */
+{ const _tl = lpTrocarLicenca; lpTrocarLicenca = function () { try { google.accounts.id.disableAutoSelect(); } catch (_) {} LPG.cid = null; return _tl.apply(this, arguments); }; }
 
 </script>
 </body>
