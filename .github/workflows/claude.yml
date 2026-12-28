@@ -1,0 +1,42 @@
+# Pedido de melhoria (issue aberta pelo Linhas Pro com "@claude") -> Claude corrige numa branch claude/issue-N-...
+# Também responde quando você comenta "@claude ..." numa issue pedindo ajuste.
+name: Claude
+on:
+  issues:
+    types: [opened]
+  issue_comment:
+    types: [created]
+
+concurrency:
+  group: claude-${{ github.event.issue.number }}
+  cancel-in-progress: false
+
+jobs:
+  claude:
+    if: |
+      (github.event_name == 'issues' && contains(github.event.issue.body, '@claude')) ||
+      (github.event_name == 'issue_comment' && contains(github.event.comment.body, '@claude'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+      id-token: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Ferramentas de teste (Playwright usa o Chrome que já vem no runner)
+        run: pip install playwright
+      - uses: anthropics/claude-code-action@v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          claude_args: |
+            --model opus
+            --max-turns 80
+            --allowedTools "Bash(python3:*),Bash(python:*),Bash(pip:*),Bash(ls:*),Bash(grep:*),Bash(head:*),Bash(tail:*),Bash(wc:*),Bash(diff:*),Bash(git diff:*),Bash(git status:*),Bash(git log:*)"

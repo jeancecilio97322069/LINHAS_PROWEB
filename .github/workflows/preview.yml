@@ -1,0 +1,69 @@
+# Toda vez que o Claude manda commit numa branch claude/issue-N-...:
+#  1) monta o index.html a partir de src/ (e commita na branch se o Claude esqueceu)
+#  2) roda o teste de fumaça
+#  3) publica uma versão de teste em  https://<dono>.github.io/<repo>/preview/N/
+#  4) avisa na issue com o link
+name: Versão de teste
+on:
+  push:
+    branches: ['claude/**']
+
+concurrency:
+  group: preview-main
+  cancel-in-progress: false
+
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      issues: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install playwright
+      - name: Build
+        run: |
+          python3 src/build.py
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if ! git diff --quiet -- index.html; then
+            git add index.html && git commit -m "build: index.html gerado a partir de src/" && git push origin HEAD:${GITHUB_REF_NAME}
+          fi
+      - name: Teste de fumaça
+        id: smoke
+        run: |
+          set +e
+          python3 tests/smoke.py > smoke.txt 2>&1; echo "code=$?" >> $GITHUB_OUTPUT
+          cat smoke.txt
+      - name: Publica a versão de teste
+        id: prev
+        run: |
+          N=$(echo "${GITHUB_REF_NAME}" | sed -nE 's#^claude/issue-([0-9]+)-.*#\1#p')
+          if [ -z "$N" ]; then echo "branch sem número de issue, pulando"; exit 0; fi
+          echo "n=$N" >> $GITHUB_OUTPUT
+          cp index.html /tmp/index_preview.html
+          git fetch origin main
+          git worktree add /tmp/wt origin/main
+          cd /tmp/wt
+          git checkout -B main origin/main
+          mkdir -p preview/$N && cp /tmp/index_preview.html preview/$N/index.html
+          git add preview/$N/index.html
+          git commit -m "versão de teste da melhoria #$N (${GITHUB_REF_NAME})" || exit 0
+          for i in 1 2 3 4 5; do git push origin main && break; git pull --rebase origin main; done
+      - name: Avisa na issue
+        if: steps.prev.outputs.n != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          N=${{ steps.prev.outputs.n }}
+          DONO=$(echo "${GITHUB_REPOSITORY_OWNER}" | tr 'A-Z' 'a-z'); REPO=${GITHUB_REPOSITORY#*/}
+          URL="https://$DONO.github.io/$REPO/preview/$N/"
+          if [ "${{ steps.smoke.outputs.code }}" = "0" ]; then S="✅ teste automático OK"; else S="⚠️ o teste automático FALHOU — veja o log da execução antes de publicar"; fi
+          printf '🔎 **Versão de teste pronta** (leva 1–2 min pra atualizar): %s\n\n%s · commit `%s`\n\nTeste lá. Se estiver certo, aperte **Publicar** em *Melhorias* no Linhas Pro. Pra pedir ajuste, comente aqui começando com a menção ao Claude.\n' "$URL" "$S" "${GITHUB_SHA:0:7}" > /tmp/msg.md
+          gh issue comment "$N" --body-file /tmp/msg.md
