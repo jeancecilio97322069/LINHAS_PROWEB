@@ -7,6 +7,11 @@ name: Versão de teste
 on:
   push:
     branches: ['claude/**']
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: 'branch claude/issue-N-... a publicar como versão de teste'
+        required: true
 
 concurrency:
   group: preview-main
@@ -19,10 +24,13 @@ jobs:
     permissions:
       contents: write
       issues: write
+    env:
+      BR: ${{ inputs.branch || github.ref_name }}
     steps:
       - uses: actions/checkout@v6
         with:
           fetch-depth: 0
+          ref: ${{ inputs.branch || github.ref_name }}
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -33,7 +41,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           if ! git diff --quiet -- index.html; then
-            git add index.html && git commit -m "build: index.html gerado a partir de src/" && git push origin HEAD:${GITHUB_REF_NAME}
+            git add index.html && git commit -m "build: index.html gerado a partir de src/" && git push origin HEAD:${BR}
           fi
       - name: Teste de fumaça
         id: smoke
@@ -44,7 +52,7 @@ jobs:
       - name: Publica a versão de teste
         id: prev
         run: |
-          N=$(echo "${GITHUB_REF_NAME}" | sed -nE 's#^claude/issue-([0-9]+)-.*#\1#p')
+          N=$(echo "${BR}" | sed -nE 's#^claude/issue-([0-9]+)-.*#\1#p')
           if [ -z "$N" ]; then echo "branch sem número de issue, pulando"; exit 0; fi
           echo "n=$N" >> $GITHUB_OUTPUT
           cp index.html /tmp/index_preview.html
@@ -54,7 +62,7 @@ jobs:
           git checkout -B main origin/main
           mkdir -p preview/$N && cp /tmp/index_preview.html preview/$N/index.html
           git add preview/$N/index.html
-          git commit -m "versão de teste da melhoria #$N (${GITHUB_REF_NAME})" || exit 0
+          git commit -m "versão de teste da melhoria #$N (${BR})" || exit 0
           for i in 1 2 3 4 5; do git push origin main && break; git pull --rebase origin main; done
       - name: Avisa na issue
         if: steps.prev.outputs.n != ''
@@ -65,5 +73,5 @@ jobs:
           DONO=$(echo "${GITHUB_REPOSITORY_OWNER}" | tr 'A-Z' 'a-z'); REPO=${GITHUB_REPOSITORY#*/}
           URL="https://$DONO.github.io/$REPO/preview/$N/"
           if [ "${{ steps.smoke.outputs.code }}" = "0" ]; then S="✅ teste automático OK"; else S="⚠️ o teste automático FALHOU — veja o log da execução antes de publicar"; fi
-          printf '🔎 **Versão de teste pronta** (leva 1–2 min pra atualizar): %s\n\n%s · commit `%s`\n\nTeste lá. Se estiver certo, aperte **Publicar** em *Melhorias* no Linhas Pro. Pra pedir ajuste, comente aqui começando com a menção ao Claude.\n' "$URL" "$S" "${GITHUB_SHA:0:7}" > /tmp/msg.md
+          printf '🔎 **Versão de teste pronta** (leva 1–2 min pra atualizar): %s\n\n%s · commit `%s`\n\nTeste lá. Se estiver certo, aperte **Publicar** em *Melhorias* no Linhas Pro. Pra pedir ajuste, comente aqui começando com a menção ao Claude.\n' "$URL" "$S" "$(git rev-parse --short HEAD)" > /tmp/msg.md
           gh issue comment "$N" --body-file /tmp/msg.md

@@ -23,7 +23,7 @@ jobs:
       issues: write
       pull-requests: write
       id-token: write
-      actions: read
+      actions: write
     steps:
       - uses: actions/checkout@v6
         with:
@@ -40,3 +40,13 @@ jobs:
             --model opus
             --max-turns 80
             --allowedTools "Bash(python3:*),Bash(python:*),Bash(pip:*),Bash(ls:*),Bash(grep:*),Bash(head:*),Bash(tail:*),Bash(wc:*),Bash(diff:*),Bash(git diff:*),Bash(git status:*),Bash(git log:*)"
+      - name: Monta a versão de teste da branch do Claude
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          N=${{ github.event.issue.number }}
+          BR=$(gh api "repos/${GITHUB_REPOSITORY}/git/matching-refs/heads/claude/issue-$N-" -q '.[].ref' | sed 's#refs/heads/##' | sort | tail -1)
+          if [ -z "$BR" ]; then echo "Claude não criou branch (sem alteração de código)"; exit 0; fi
+          gh workflow run preview.yml -f branch="$BR"
+          echo "versão de teste disparada para $BR"
