@@ -2532,11 +2532,19 @@ function handleOffsetClick(p){
   const base = offsetState.baseEnt.pts;
   const sgn = offsetSideSign(base, p);
   const count = sgn > 0 ? (++offsetState.countPos) : (++offsetState.countNeg);
-  const offsetPts = offsetPolyline(base, offsetState.dist * sgn * count);
+  const offsetPts = offsetSemLacos(base, offsetState.dist * sgn * count, offsetState.baseEnt.closed);
   
   commit({ type: 'pline', pts: offsetPts, layer: activeLayer, closed: offsetState.baseEnt.closed, cft: offsetState.baseEnt.cft?{...offsetState.baseEnt.cft}:undefined });
   log(`Paralela ${count} criada no lado ${sgn > 0 ? 'Direito/Superior' : 'Esquerdo/Inferior'}.`, 'g');
   S.dirty = true;
+}
+
+// Paralela para dentro de uma curva fechada cria "rabo de andorinha" (laço) no bico da curva:
+// corta o laço no cruzamento, deixando a quina certa (mesma limpeza usada nas Passadas).
+function offsetSemLacos(base, d, closed){
+  const o = offsetPolyline(base, d);
+  if(closed || typeof limparLacos !== 'function') return o;
+  return limparLacos(o, Math.max(20, Math.abs(d) * 7)).pts;
 }
 
 function offsetSideSign(base, clickPt){
@@ -3838,7 +3846,7 @@ Object.defineProperty(tool,'preview',{get(){
       const base=offsetState.baseEnt.pts;
       const sgn=offsetSideSign(base, [S.mouse.wx, S.mouse.wy]);
       const cnt=(sgn>0?offsetState.countPos:offsetState.countNeg)+1;
-      const pv=offsetPolyline(base, offsetState.dist*sgn*cnt);
+      const pv=offsetSemLacos(base, offsetState.dist*sgn*cnt, offsetState.baseEnt.closed);
       if(pv && pv.length>1){ ctx.beginPath(); pv.forEach((pt,i)=>{ const sx=w2sx(pt[0]), sy=w2sy(pt[1]); if(i===0)ctx.moveTo(sx,sy); else ctx.lineTo(sx,sy); }); ctx.stroke(); }
     } else if((this.name==='line'||this.name==='dim') && this.pts.length===1){
       ctx.beginPath(); ctx.moveTo(w2sx(this.pts[0][0]), w2sy(this.pts[0][1])); ctx.lineTo(w2sx(p[0]), w2sy(p[1])); ctx.stroke();
