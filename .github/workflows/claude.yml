@@ -48,5 +48,5 @@ jobs:
           N=${{ github.event.issue.number }}
           BR=$(gh api "repos/${GITHUB_REPOSITORY}/git/matching-refs/heads/claude/issue-$N-" -q '.[].ref' | sed 's#refs/heads/##' | sort | tail -1)
           if [ -z "$BR" ]; then echo "Claude não criou branch (sem alteração de código)"; exit 0; fi
-          gh workflow run preview.yml -f branch="$BR"
+          gh api -X POST "repos/${GITHUB_REPOSITORY}/actions/workflows/preview.yml/dispatches" -f ref=main -f "inputs[branch]=$BR"
           echo "versão de teste disparada para $BR"
