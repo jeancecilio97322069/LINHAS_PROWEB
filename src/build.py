@@ -19,7 +19,7 @@ sys.path.insert(0, AQUI)
 MODULOS = [
     'modulo_exe_pxe.js', 'modulo_declive.js', 'modulo_correcoes.js', 'modulo_edicao.js',
     'modulo_satelite.js', 'modulo_mapa_html.js', 'modulo_google.js', 'modulo_manobra.js',
-    'modulo_intercalar.js', 'modulo_simulacao.js', 'modulo_suavizar.js', 'modulo_chuva.js', 'modulo_assistente.js', 'modulo_rotacionar.js', 'modulo_interface.js', 'modulo_versao.js',
+    'modulo_intercalar.js', 'modulo_simulacao.js', 'modulo_suavizar.js', 'modulo_chuva.js', 'modulo_assistente.js', 'modulo_rotacionar.js','modulo_transformar.js', 'modulo_interface.js', 'modulo_versao.js',
 ]
 
 def ler(*p):

@@ -134,3 +134,22 @@ try { CAMF.solta = localStorage.getItem('linhaspro_cam_solta') === '1'; const t 
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setTimeout(add, 300)); else setTimeout(add, 300);
 })();
+
+/* Desenhar: Linha / Polyline / Ponto viram botões pequenos embaixo de Spline / Arco
+   (a faixa fica mais curta). */
+(function () {
+  function pequeno(el) { if (!el) return el; el.classList.remove('lg'); el.classList.add('sm'); const sv = el.querySelector('svg'); if (sv) { sv.setAttribute('width', '16'); sv.setAttribute('height', '16'); } return el; }
+  function arruma() {
+    const li = document.querySelector('.rb-tab[data-tab="home"] .rb[data-cmd="LINE"]'), pl = document.querySelector('.rb-tab[data-tab="home"] .rb[data-cmd="PLINE"]');
+    const pt = document.querySelector('.rb-tab[data-tab="home"] .rb[data-cmd="POINT"]'), es = document.querySelector('.rb-tab[data-tab="home"] .rb[data-cmd="PTSTYLE"]');
+    const spl = document.querySelector('.rb-tab[data-tab="home"] .rb[data-cmd="SPLINE"]'), arc = document.querySelector('.rb-tab[data-tab="home"] .rb[data-cmd="ARC"]');
+    if (!li || !pl || !spl || !arc || li.dataset.lpOrg) return !!(li && li.dataset.lpOrg);
+    const items = spl.closest('.rb-items'), cS = spl.closest('.rb-col'), cA = arc.closest('.rb-col');
+    cS.appendChild(pequeno(li)); cA.appendChild(pequeno(pl));
+    if (pt || es) { const col = document.createElement('div'); col.className = 'rb-col'; if (pt) col.appendChild(pequeno(pt)); if (es) col.appendChild(es); items.appendChild(col); }
+    li.dataset.lpOrg = '1'; if (typeof rbiAplicaRotulos === 'function') try { rbiAplicaRotulos(); } catch (_) {}
+    return true;
+  }
+  let n = 0; const tenta = () => { if (!arruma() && ++n < 20) setTimeout(tenta, 250); };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setTimeout(tenta, 50)); else setTimeout(tenta, 50);
+})();
