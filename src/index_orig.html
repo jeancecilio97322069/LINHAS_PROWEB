@@ -1316,7 +1316,9 @@ function drawEnt(e, sel){
   ctx.globalAlpha = L.opacity != null ? L.opacity : 1.0;
   const _lw=(e.lw||1.5)*(L.lw||1);
   ctx.lineWidth = sel ? Math.max(2.5,_lw+1) : _lw;
-  ctx.strokeStyle = sel ? '#00e0ff' : ((S.cftView && typeof cftEntColor==='function' && e.pts && (e.type==='line'||e.type==='pline'||e.type==='spline'||e.type==='arc')) ? cftEntColor(e) : (e.color || L.color));
+  const _ecor = (L.estilo && typeof estCor==='function') ? estCor(e,L) : (e.color || L.color);
+  if(_ecor===null && !sel){ ctx.restore(); return; }
+  ctx.strokeStyle = sel ? '#00e0ff' : ((S.cftView && typeof cftEntColor==='function' && e.pts && (e.type==='line'||e.type==='pline'||e.type==='spline'||e.type==='arc')) ? cftEntColor(e) : _ecor);
   ctx.setLineDash([]);
 
   if(e.type==='line'||e.type==='pline'||e.type==='arc'){
@@ -1436,7 +1438,8 @@ function drawEntsFast(){
       drawn++;
       if(sel && bigSel && (e.type==='line'||e.type==='pline'||e.type==='arc') && e.pts && e.pts.length>1){ _addPathLOD(selPath,e.pts,e.closed); continue; }
       if(sel || !(e.type==='line'||e.type==='pline'||e.type==='arc') || !e.pts || e.pts.length<2){ late.push(e); continue; }
-      const col = cftOn ? cftEntColor(e) : (e.color||L.color);
+      const col = cftOn ? cftEntColor(e) : ((L.estilo && typeof estCor==='function') ? estCor(e,L) : (e.color||L.color));
+      if(col===null) continue;
       const bk=col+'|'+(e.lw||1.5);
       let path=batches.get(bk); if(!path){ path=new Path2D(); batches.set(bk,path); }
       _addPathLOD(path,e.pts,e.closed);
@@ -3705,7 +3708,7 @@ function renderLayers(){
 
     d.querySelector('.qlay-name').onclick=()=>{ activeLayer=L.id; renderLayers(); };
     const renameLayer=()=>{ const n=prompt('Renomear Camada:',L.name); if(n&&n.trim()){pushState();L.name=n.trim().toUpperCase();renderLayers();updateProps();} };
-    d.querySelector('.qlay-name').ondblclick=renameLayer;
+    d.querySelector('.qlay-name').ondblclick=(typeof estAbrir==='function')?(()=>estAbrir(L)):renameLayer;
     d.querySelector('.qlay-edit').onclick=(e)=>{e.stopPropagation();renameLayer();};
     d.querySelector('.qlay-chk').onchange=e=>{ L.on=e.target.checked; S.dirty=true; };
     d.querySelector('.qlay-op input').oninput=e=>{ L.opacity=parseFloat(e.target.value); S.dirty=true; };
@@ -3816,6 +3819,7 @@ function showLayerMenu(x,y,L){
   ];
   if(isFluxo) items.push('sep', {label:'♻ Recalcular fluxo (Strahler)', fn:()=>gerarFluxoStrahler()});
   if(ents.some(e=>e.layer===L.id && e.type==='point')) items.push('sep', {label:'🏷 Rótulo dos pontos'+(L.labelField?' ('+L.labelField+')':'')+'…', fn:()=>escolherRotulo(L)});
+  if(typeof estMenuItens==='function') estMenuItens(items, L);
   if(isDecliv||isSetas) items.push('sep', {label:'♻ Reclassificar '+(isDecliv?'declividade':'setas'), fn:()=> isDecliv?analisarDeclividade():gerarSetasEscoamento() });
   items.push('sep', {label:'🗑 Apagar camada', fn:()=>deleteLayer(L)});
   buildMenu(items); popCtx(x,y);
