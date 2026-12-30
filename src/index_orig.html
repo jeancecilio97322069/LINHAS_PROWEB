@@ -6690,7 +6690,7 @@ function getSnap(px, py){
   if(!modes.size && !osTrack) return null;
   const tol=document.body.classList.contains('mobile')?26:14, tw=tol/S.scale, wx=s2wx(px), wy=s2wy(py);
   let best=null, bs=Infinity;
-  const cand=(x,y,k,extra)=>{ const d=Math.hypot(w2sx(x)-px, w2sy(y)-py); if(d>tol) return; const s=d+(OS_DEF[k]?OS_DEF[k].rank||0:1)*7; if(s<bs){ bs=s; best=Object.assign({x,y,kind:k},extra||{}); } };
+  const cand=(x,y,k,extra,pen)=>{ const d=Math.hypot(w2sx(x)-px, w2sy(y)-py); if(d>tol) return; const s=d+(OS_DEF[k]?OS_DEF[k].rank||0:1)*7+(k==='int'?-9:0)+(pen||0); if(s<bs){ bs=s; best=Object.assign({x,y,kind:k},extra||{}); } };  // interseção tem prioridade (linhas com muitos vértices)
   const vx0=s2wx(0), vx1=s2wx(W), vy0=s2wy(H), vy1=s2wy(0);
   const near=[], nearSegs=[];
   for(const e of ents){
@@ -6711,11 +6711,11 @@ function getSnap(px, py){
     }
     if(pointLike){ if(modes.has('node')) cand(p[0][0],p[0][1],'node'); continue; }
     if(e.type==='dim'){ if(modes.has('node')) p.forEach(q=>cand(q[0],q[1],'node')); }
-    if(modes.has('end')) p.forEach((q,idx)=>{ if(activeGrip && activeGrip.ent===e && activeGrip.ptIdx===idx) return; cand(q[0],q[1],'end'); });
+    if(modes.has('end')) p.forEach((q,idx)=>{ if(activeGrip && activeGrip.ent===e && activeGrip.ptIdx===idx) return; cand(q[0],q[1],'end',null,(idx>0&&idx<p.length-1)?3:0); });
     const segs=_osSegs(e);
     for(const sg of segs){
       const ds=distSeg([wx,wy],sg[0],sg[1]);
-      if(modes.has('mid')) cand((sg[0][0]+sg[1][0])/2,(sg[0][1]+sg[1][1])/2,'mid');
+      if(modes.has('mid')) cand((sg[0][0]+sg[1][0])/2,(sg[0][1]+sg[1][1])/2,'mid',null,Math.hypot(sg[1][0]-sg[0][0],sg[1][1]-sg[0][1])*S.scale<4*tol?6:0);
       if(ds.d<=tw){ nearSegs.push({e,sg}); if(modes.has('nea')) cand(ds.pt[0],ds.pt[1],'nea'); }
     }
     if(modes.has('gcen') && e.closed && p.length>2){
@@ -6774,7 +6774,7 @@ function osDrawMarker(sn){
   switch(sn.kind){
     case 'end': ctx.rect(sx-r,sy-r,2*r,2*r); break;
     case 'mid': ctx.moveTo(sx,sy-r-1); ctx.lineTo(sx+r+1,sy+r); ctx.lineTo(sx-r-1,sy+r); ctx.closePath(); break;
-    case 'int': ctx.moveTo(sx-r,sy-r); ctx.lineTo(sx+r,sy+r); ctx.moveTo(sx+r,sy-r); ctx.lineTo(sx-r,sy+r); break;
+    case 'int': ctx.rect(sx-r-1,sy-r-1,2*r+2,2*r+2); ctx.moveTo(sx-r,sy-r); ctx.lineTo(sx+r,sy+r); ctx.moveTo(sx+r,sy-r); ctx.lineTo(sx-r,sy+r); break;
     case 'app': ctx.rect(sx-r,sy-r,2*r,2*r); ctx.moveTo(sx-r,sy-r); ctx.lineTo(sx+r,sy+r); ctx.moveTo(sx+r,sy-r); ctx.lineTo(sx-r,sy+r); break;
     case 'gcen': ctx.arc(sx,sy,r,0,Math.PI*2); ctx.moveTo(sx+2,sy); ctx.arc(sx,sy,2,0,Math.PI*2); break;
     case 'node': ctx.arc(sx,sy,r,0,Math.PI*2); ctx.moveTo(sx-4,sy-4); ctx.lineTo(sx+4,sy+4); ctx.moveTo(sx+4,sy-4); ctx.lineTo(sx-4,sy+4); break;
