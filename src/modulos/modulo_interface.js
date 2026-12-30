@@ -33,34 +33,48 @@ function rbiAplicaRotulos() {
   const bt = document.getElementById('rbiRot'); if (bt) bt.title = 'Nomes dos botões: ' + ({ completo: 'completos', curto: 'curtos', icones: 'só ícones' }[RBI.rot]) + ' (clique pra trocar)';
   if (typeof resize === 'function') try { resize(); } catch (_) {}
 }
+/* RECOLHER a faixa inteira (o mapa ganha a altura toda, nada fica por cima de camadas/abas).
+   Um botão no centro de cima aparece quando o mouse chega no topo da tela: ▾ mostra, ▴ recolhe. */
 function rbiAplicaAuto() {
   const R = document.getElementById('ribbon'); if (!R) return;
-  R.classList.toggle('lp-auto', RBI.auto);
-  if (RBI.auto) { R.classList.add('min'); R.classList.remove('open'); }
-  else { R.classList.remove('lp-vis'); try { R.classList.toggle('min', localStorage.getItem('cad_rb_min') === '1'); } catch (_) { R.classList.remove('min'); } }
-  const m = document.getElementById('rbMin'); if (m) m.textContent = R.classList.contains('min') ? '▾' : '▴';
-  const bt = document.getElementById('rbiAuto'); if (bt) { bt.classList.toggle('on', RBI.auto); bt.title = RBI.auto ? 'Faixa automática LIGADA: aparece quando o mouse passa por ela (clique pra fixar)' : 'Faixa fixa (clique pra deixar automática: some sobre o mapa e aparece ao passar o mouse)'; }
+  R.classList.remove('lp-auto', 'lp-vis');
+  R.classList.toggle('lp-recolhida', RBI.auto);
+  const bt = document.getElementById('rbiAuto'); if (bt) { bt.classList.toggle('on', RBI.auto); bt.title = 'Recolher a barra de ferramentas (pra mostrar de novo, leve o mouse ao topo da tela e clique no botão do centro)'; }
+  rbiHandle();
   if (typeof resize === 'function') try { resize(); } catch (_) {}
+  S.dirty = true;
+}
+function rbiHandle(mostrar) {
+  let h = document.getElementById('rbiHandle');
+  if (!h) {
+    h = document.createElement('div'); h.id = 'rbiHandle';
+    h.onclick = () => { RBI.auto = !RBI.auto; try { localStorage.setItem('linhaspro_rb_auto', RBI.auto ? '1' : '0'); } catch (_) {} rbiAplicaAuto(); rbiHandle(true); };
+    document.body.appendChild(h);
+  }
+  const R = document.getElementById('ribbon'), rb = R ? R.getBoundingClientRect() : { bottom: 0 };
+  h.textContent = RBI.auto ? '▾  Ferramentas' : '▴  Recolher';
+  h.style.top = (RBI.auto ? 0 : Math.round(rb.bottom)) + 'px';
+  h.classList.toggle('vis', !!mostrar);
 }
 (function () {
   const st = document.createElement('style');
   st.textContent = `
   #ribbon.lp-ico .rb span{display:none}
   #ribbon.lp-ico .rb.sm{min-width:26px}
-  #ribbon.lp-auto .rb-body{display:block!important;opacity:.14;pointer-events:none;transition:opacity .18s ease;background:rgba(43,48,55,.97)}
-  #ribbon.lp-auto.lp-vis .rb-body{opacity:1;pointer-events:auto}
-  #ribbon.lp-auto .rb-top{opacity:.55;transition:opacity .18s ease}
-  #ribbon.lp-auto.lp-vis .rb-top{opacity:1}
+  #ribbon.lp-recolhida{display:none!important}
+  #rbiHandle{position:fixed;left:50%;transform:translate(-50%,-110%);z-index:80;background:#2b3037;color:#dfe6ee;border:1px solid #4a525c;border-top:0;border-radius:0 0 9px 9px;padding:3px 16px 4px;font:12px system-ui;cursor:pointer;box-shadow:0 4px 12px rgba(0,0,0,.45);transition:transform .15s ease,opacity .15s;opacity:0;user-select:none}
+  #rbiHandle.vis{transform:translate(-50%,0);opacity:1}
+  #rbiHandle:hover{background:#007acc;color:#fff}
   #rbiAuto.on{color:#4fc3ff}
-  body.mobile #ribbon.lp-auto .rb-body{opacity:1}`;
+`;
   document.head.appendChild(st);
   function add() {
     const dir = document.querySelector('#ribbon .rb-right'), min = document.getElementById('rbMin'); if (!dir || document.getElementById('rbiRot')) return;
     const mk = (id, txt) => { const d = document.createElement('div'); d.className = 'qa'; d.id = id; d.textContent = txt; d.style.fontSize = '11px'; dir.insertBefore(d, min); return d; };
     mk('rbiRot', 'Aa').onclick = () => { RBI.rot = { completo: 'curto', curto: 'icones', icones: 'completo' }[RBI.rot] || 'completo'; try { localStorage.setItem('linhaspro_rb_rotulo', RBI.rot); } catch (_) {} rbiAplicaRotulos();
       log('Barra de ferramentas: nomes ' + ({ completo: 'completos', curto: 'curtos', icones: 'escondidos (só ícones)' }[RBI.rot]) + '. O nome completo aparece ao passar o mouse no botão.', 'p'); };
-    mk('rbiAuto', '◐').onclick = () => { RBI.auto = !RBI.auto; try { localStorage.setItem('linhaspro_rb_auto', RBI.auto ? '1' : '0'); } catch (_) {} rbiAplicaAuto();
-      log(RBI.auto ? 'Faixa automática: ela fica quase transparente por cima do mapa e aparece quando o mouse passa por ela.' : 'Faixa fixa de novo.', 'p'); };
+    mk('rbiAuto', '⌃').onclick = () => { RBI.auto = true; try { localStorage.setItem('linhaspro_rb_auto', '1'); } catch (_) {} rbiAplicaAuto();
+      log('Barra de ferramentas recolhida. Pra mostrar de novo, leve o mouse ao topo da tela e clique em "▾ Ferramentas".', 'p'); };
     // botão ▴/▾ desliga o modo automático
     if (min) min.addEventListener('click', () => { if (RBI.auto) { RBI.auto = false; try { localStorage.setItem('linhaspro_rb_auto', '0'); } catch (_) {} setTimeout(rbiAplicaAuto, 0); } }, true);
     rbiAplicaRotulos(); rbiAplicaAuto();
@@ -69,14 +83,54 @@ function rbiAplicaAuto() {
     new MutationObserver(() => { clearTimeout(tm); tm = setTimeout(() => { if ([...R.querySelectorAll('.rb span')].some(s => s.dataset.full == null)) rbiAplicaRotulos(); }, 50); }).observe(R, { childList: true, subtree: true });
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setTimeout(add, 250)); else setTimeout(add, 250);
-  // mostra/esconde a faixa automática conforme o mouse
+  // botão do centro: aparece quando o mouse chega no topo da tela (ou na borda de baixo da faixa)
   let tEsc = 0;
   window.addEventListener('mousemove', ev => {
-    if (!RBI.auto) return; const R = document.getElementById('ribbon'); if (!R) return;
-    const top = R.querySelector('.rb-top'), body = R.querySelector('.rb-body'), a = top.getBoundingClientRect(), b = body.getBoundingClientRect();
-    const dentro = ev.clientY >= a.top && ev.clientY <= Math.max(a.bottom, b.bottom + (R.classList.contains('lp-vis') ? 6 : 0)) && ev.clientX >= a.left && ev.clientX <= a.right;
-    const menuAberto = !!document.querySelector('.rb-menu:not([style*="display: none"]):not([hidden])') && R.classList.contains('lp-vis');
-    if (dentro || menuAberto) { clearTimeout(tEsc); tEsc = 0; R.classList.add('lp-vis'); }
-    else if (R.classList.contains('lp-vis') && !tEsc) tEsc = setTimeout(() => { R.classList.remove('lp-vis'); tEsc = 0; }, 450);
+    const R = document.getElementById('ribbon'); if (!R) return;
+    const lim = RBI.auto ? 26 : R.getBoundingClientRect().bottom + 22;
+    const perto = ev.clientY <= lim && (RBI.auto || ev.clientY >= R.getBoundingClientRect().bottom - 30) && Math.abs(ev.clientX - innerWidth / 2) < (RBI.auto ? innerWidth * 0.35 : 160);
+    const h = document.getElementById('rbiHandle'), sobre = h && h.matches(':hover');
+    if (perto || sobre) { clearTimeout(tEsc); tEsc = 0; rbiHandle(true); }
+    else if (h && h.classList.contains('vis') && !tEsc) tEsc = setTimeout(() => { rbiHandle(false); tEsc = 0; }, 600);
   }, { passive: true });
+})();
+
+/* =====================================================================
+   CAIXA DE CAMADAS SOLTA: botão ⧉ no título solta a caixa da lateral;
+   aí dá pra arrastar pelo título e mudar o tamanho pelo canto de baixo.
+   Clicando ⧉ de novo ela volta pro lugar. Lembra posição e tamanho.
+   ===================================================================== */
+const CAMF = { solta: false, tam: [270, 460] };
+try { CAMF.solta = localStorage.getItem('linhaspro_cam_solta') === '1'; const t = JSON.parse(localStorage.getItem('linhaspro_cam_tam') || 'null'); if (t) CAMF.tam = t; } catch (_) {}
+(function () {
+  const st = document.createElement('style');
+  st.textContent = `
+  body.lp-camflut #app{grid-template-columns:1fr 0!important}
+  body.lp-camflut #qgis-panel{position:fixed!important;z-index:56;resize:both;overflow:hidden;min-width:200px;min-height:160px;max-width:90vw;max-height:90vh;border:1px solid var(--line,#3a3f47);border-radius:8px;box-shadow:0 8px 26px rgba(0,0,0,.55)}
+  body.lp-camflut #qgis-panel #laylist{flex:1;overflow:auto}
+  body.lp-camflut #qgis-panel .qgis-header{cursor:move}
+  #camSolta{float:right;background:none;border:0;color:#9fb0c0;cursor:pointer;font-size:13px;padding:0 2px}
+  #camSolta:hover{color:#fff}`;
+  document.head.appendChild(st);
+  function aplica() {
+    const P = document.getElementById('qgis-panel'); if (!P) return;
+    document.body.classList.toggle('lp-camflut', CAMF.solta); P.dataset.noDrag = CAMF.solta ? '0' : '1';
+    if (CAMF.solta) {
+      P.style.width = CAMF.tam[0] + 'px'; P.style.height = CAMF.tam[1] + 'px';
+      if (!P.style.left) { P.style.left = (innerWidth - CAMF.tam[0] - 20) + 'px'; P.style.top = '150px'; }
+      if (typeof lpArrastavel === 'function') lpArrastavel(P, P.querySelector('.qgis-header'));
+    } else { ['width', 'height', 'left', 'top', 'right', 'bottom', 'transform'].forEach(k => P.style[k] = ''); }
+    const b = document.getElementById('camSolta'); if (b) b.title = CAMF.solta ? 'Voltar a caixa de camadas pra lateral' : 'Soltar a caixa de camadas (arrastar e mudar o tamanho)';
+    if (typeof resize === 'function') try { resize(); } catch (_) {}
+    S.dirty = true;
+  }
+  function add() {
+    const P = document.getElementById('qgis-panel'), hd = P && P.querySelector('.qgis-header'); if (!hd || document.getElementById('camSolta')) return;
+    const b = document.createElement('button'); b.id = 'camSolta'; b.textContent = '⧉'; hd.appendChild(b);
+    b.onclick = ev => { ev.stopPropagation(); CAMF.solta = !CAMF.solta; try { localStorage.setItem('linhaspro_cam_solta', CAMF.solta ? '1' : '0'); } catch (_) {} aplica();
+      log(CAMF.solta ? 'Caixa de camadas solta: arraste pelo título e mude o tamanho pelo canto de baixo. ⧉ volta pra lateral.' : 'Caixa de camadas de volta na lateral.', 'p'); };
+    new ResizeObserver(() => { if (!CAMF.solta) return; const r = P.getBoundingClientRect(); if (r.width > 50) { CAMF.tam = [Math.round(r.width), Math.round(r.height)]; try { localStorage.setItem('linhaspro_cam_tam', JSON.stringify(CAMF.tam)); } catch (_) {} } }).observe(P);
+    aplica();
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setTimeout(add, 300)); else setTimeout(add, 300);
 })();

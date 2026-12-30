@@ -317,7 +317,7 @@ function lpArrastavel(el, alca) {
   try { const p = JSON.parse(localStorage.getItem(chave) || 'null'); if (p) requestAnimationFrame(() => aplica(p[0], p[1])); } catch (_) {}
   alca.style.cursor = 'move'; alca.style.userSelect = 'none'; alca.title = alca.title || 'Arraste pra mudar de lugar';
   alca.addEventListener('pointerdown', ev => {
-    if (ev.button !== 0 || /BUTTON|INPUT|SELECT|TEXTAREA|A/.test(ev.target.tagName)) return;
+    if (ev.button !== 0 || el.dataset.noDrag === '1' || /BUTTON|INPUT|SELECT|TEXTAREA|A/.test(ev.target.tagName)) return;
     ev.preventDefault(); const r = el.getBoundingClientRect(), dx = ev.clientX - r.left, dy = ev.clientY - r.top;
     const mv = e => aplica(e.clientX - dx, e.clientY - dy);
     const up = () => { removeEventListener('pointermove', mv); removeEventListener('pointerup', up);
