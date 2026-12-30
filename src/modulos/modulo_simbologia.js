@@ -173,9 +173,22 @@ function estEstatistica(L) {
 function _estQmlCor(sym) {
   if (!sym) return null;
   const pega = nome => { const o = sym.querySelector(`Option[name="${nome}"]`); if (o) return o.getAttribute('value'); const p = sym.querySelector(`prop[k="${nome}"]`); return p ? p.getAttribute('v') : null; };
-  const v = pega('line_color') || pega('color') || pega('outline_color'); if (!v) return null;
-  const m = v.split(/[,;]/).map(Number); if (m.length >= 3 && m.slice(0, 3).every(isFinite)) return _estToHex(m.slice(0, 3));
-  if (/^#/.test(v)) return v.slice(0, 7); return null;
+  const v = pega('line_color') || pega('color') || pega('outline_color') || pega('fill_color'); if (!v) return null;
+  return _estCorTxt(v);
+}
+/* cores do QGIS: "r,g,b,a" · "r,g,b,a,rgb:0.8,0.1,0.1,1" · "rgb:…" · "hsv:…" · "hsl:…" · "cmyk:…" · "#rrggbb" */
+function _estCorTxt(v) {
+  v = String(v).trim();
+  if (/^#[0-9a-f]{6}/i.test(v)) return v.slice(0, 7).toLowerCase();
+  const ini = v.split(/[,;]/).map(Number);
+  if (ini.length >= 3 && ini.slice(0, 3).every(x => isFinite(x)) && !/^[a-z]/i.test(v)) return _estToHex(ini.slice(0, 3));
+  const m = v.match(/(rgb|hsv|hsl|cmyk)\s*:\s*([\d.,\s]+)/i); if (!m) return null;
+  const f = m[2].split(',').map(Number), t = m[1].toLowerCase();
+  if (t === 'rgb') return _estToHex(f.slice(0, 3).map(x => x * 255));
+  if (t === 'cmyk') return _estToHex([0, 1, 2].map(i => 255 * (1 - f[i]) * (1 - f[3])));
+  const [h, s, l] = f, hh = (h * 360) % 360;
+  if (t === 'hsv') { const c = l * s, x = c * (1 - Math.abs((hh / 60) % 2 - 1)), mm = l - c, k = Math.floor(hh / 60); const r = [[c, x, 0], [x, c, 0], [0, c, x], [0, x, c], [x, 0, c], [c, 0, x]][k % 6]; return _estToHex(r.map(y => (y + mm) * 255)); }
+  const c = (1 - Math.abs(2 * l - 1)) * s, x = c * (1 - Math.abs((hh / 60) % 2 - 1)), mm = l - c / 2, k = Math.floor(hh / 60); const r = [[c, x, 0], [x, c, 0], [0, c, x], [0, x, c], [x, 0, c], [c, 0, x]][k % 6]; return _estToHex(r.map(y => (y + mm) * 255));
 }
 function _estCampoQml(attr, L) {
   let a = String(attr || '').trim().replace(/^"|"$/g, '');
@@ -194,8 +207,10 @@ function estImportarQML(txt, L) {
   doc.querySelectorAll('renderer-v2 > symbols > symbol').forEach(s => sym[s.getAttribute('name')] = s);
   const campo = _estCampoQml(r.getAttribute('attr'), L);
   if (tipo === 'graduatedSymbol') {
-    const cls = [...r.querySelectorAll('ranges > range')].map(g => ({ min: +g.getAttribute('lower'), max: +g.getAttribute('upper'), cor: _estQmlCor(sym[g.getAttribute('symbol')]) || '#888888', rot: g.getAttribute('label') || '', on: g.getAttribute('render') !== 'false' }));
+    const cls = [...r.querySelectorAll('ranges > range')].map(g => ({ min: +g.getAttribute('lower'), max: +g.getAttribute('upper'), cor: _estQmlCor(sym[g.getAttribute('symbol')]) || '#888888', _semCor: !_estQmlCor(sym[g.getAttribute('symbol')]), rot: g.getAttribute('label') || '', on: g.getAttribute('render') !== 'false' }));
     cls.forEach(c => { if (!c.rot) c.rot = estRotuloFaixa(c.min, c.max); });
+    if (cls.length && cls.every(c => c._semCor)) { const cs = estRampa('Verde → Vermelho', cls.length); cls.forEach((c, i) => c.cor = cs[i]); log('O .qml não trouxe as cores num formato que eu reconheça — apliquei a rampa Verde → Vermelho (dá pra trocar em Cores). Se puder, me mande esse .qml pra eu ajustar.', 'p'); }
+    cls.forEach(c => delete c._semCor);
     return { tipo: 'grad', campo, metodo: 'manual', n: cls.length, rampa: 'Verde → Vermelho', classes: cls, corOutros: '#7d838a', qml: r.getAttribute('attr') };
   }
   if (tipo === 'categorizedSymbol') {
