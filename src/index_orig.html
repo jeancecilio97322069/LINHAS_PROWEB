@@ -5354,7 +5354,12 @@ function readGS3(items){
 /* ============================== GEN4 ================================ */
 function gjsonParts(obj){
   const g=obj.type==="Feature"?obj.geometry:obj.type==="FeatureCollection"?null:obj;
-  if(!g){ return (obj.features||[]).flatMap(f=>gjsonParts(f)); }
+  if(!g){
+    // ABCurve do Gen4: o arquivo traz a curva AB (curvetype "Track0") e as passadas já projetadas
+    // ("LeftProjections"/"RightProjections"). Só a Track0 é a linha marcada; as projeções são ignoradas.
+    const fs=(obj.features||[]).filter(f=>!/projection/i.test(String((f.properties||{}).curvetype||"")));
+    return fs.flatMap(f=>gjsonParts(f));
+  }
   const c2=c=>c.map(q=>[q[0],q[1]]);
   if(g.type==="LineString") return [c2(g.coordinates)];
   if(g.type==="MultiLineString") return g.coordinates.map(c2);

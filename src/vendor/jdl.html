@@ -1533,7 +1533,7 @@ function readGS3(items){
 /* ============================== GEN4 ================================ */
 function gjsonParts(obj){
   const g=obj.type==="Feature"?obj.geometry:obj.type==="FeatureCollection"?null:obj;
-  if(!g){ return (obj.features||[]).flatMap(f=>gjsonParts(f)); }
+  if(!g){ return (obj.features||[]).filter(f=>!/projection/i.test(String((f.properties||{}).curvetype||""))).flatMap(f=>gjsonParts(f)); } // ABCurve Gen4: só a Track0, sem as passadas projetadas
   const c2=c=>c.map(q=>[q[0],q[1]]);
   if(g.type==="LineString") return [c2(g.coordinates)];
   if(g.type==="MultiLineString") return g.coordinates.map(c2);
