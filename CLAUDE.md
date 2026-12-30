@@ -50,6 +50,9 @@ preview/<n>/            versões de teste geradas pelo GitHub Actions — não a
    sem quinas, distâncias certas etc.). Se o pedido envolve um comando, confira também um caso simples sem
    o problema para ver que nada piorou.
 6. Faça commit de `src/...` **e** do `index.html` gerado na sua branch. Nunca faça push na `main`.
+   A mensagem do commit aparece pro usuário em **Novidades** (data da atualização no app): escreva em
+   português simples, dizendo o que mudou pra quem usa (ex.: "OFFSET: remove laços nas paralelas pra dentro da curva").
+   Commits técnicos que não interessam ao usuário começam com `interno:`.
 7. Responda na issue, em português simples, para alguém que não é programador:
    o que estava errado, o que você mudou, e como testar (ex.: "abra a versão de teste, selecione a linha e
    faça OFFSET 3 m cinco vezes pra dentro da curva"). Avise que o link de teste aparece em
